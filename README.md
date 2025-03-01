@@ -19,7 +19,7 @@
 
 Le but de ce TP est d'apprendre la programmation client/serveur multi-processus et multi-thread. À partir d'un squelette de code d'une application client/serveur minimale, vous devez implémenter une application de messagerie (chat) entre plusieurs clients.
 
-Ce TP est à rendre et il sera noté. Pour cela, vous devez "cloner" le dépôt git du sujet du TP (1 dépôt par binôme) et ajouter votre chargé de groupe en tant que *Developer*. Le dernier *commit* devra avoir été effectué avant le vendredi 11 avril 2025 à 18h00.
+Ce TP est à rendre et il sera noté. Pour cela, vous devez créer votre propre dépôt git (1 dépôt par binôme ; à nommer "pdsplus-tp-mtc-nom1-nom2" où "nom1" et "nom2" sont les noms de famille des deux membres du binôme) contenant les fichiers du TP,  et ajouter votre chargé de groupe en tant que *Developer*. Le dernier *commit* devra avoir été effectué avant le vendredi 11 avril 2025 à 18h00.
 
 Il est **fortement recommandé** de travailler en binôme (aucun trinôme ne sera accepté). Les deux étudiants d'un binôme devront coder. Nous allons vérifier sur votre dépôt gitlab les messages de *commit* des deux étudiants. Si un seul des deux aura fait des *commit*, nous allons donner une note de zéro **aux deux étudiants**.
 
