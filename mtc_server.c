@@ -9,6 +9,7 @@
 #include <sys/socket.h>
 
 #include <sys/wait.h>
+#include <signal.h>
 
 #include "utils.h"
 #include "protocol.h"
@@ -23,7 +24,13 @@ static int verbose = 0;
         if (verbose)                       \
             fprintf(stderr, __VA_ARGS__);  \
     } while (0)
-
+    
+void handle(int sig){
+    pid_t pid;
+    while((pid=waitpid(-1,NULL,WNOHANG))>0){
+        printf("¨Process %d Terminated \n", pid);
+    }
+}
 
 int main(int argc, char *argv[])
 {
@@ -34,8 +41,8 @@ int main(int argc, char *argv[])
     int err = 0;
     int opt;
 
-    pid_t pid;
-    int status;
+    pid_t pid; //pid
+    struct sigaction sa; //sigaction
   
     if (argc < 2)
         USR_ERR("usage: server [-v] <port>");
@@ -51,7 +58,14 @@ int main(int argc, char *argv[])
   
     base_sd = init_sd(myport);
 
+    //Mise en place d'un signal handler
+    sa.sa_handler = handle ;
+    sa.sa_flags = 0;
+    sigemptyset (&sa.sa_mask) ;
+    sigaction (SIGCHLD , &sa , NULL) ; // Signal handler
+
     while (!err) {
+        
         addrlen = sizeof(c_add);
         curr_sd = accept(base_sd, CAST_ADDR(&c_add), &addrlen);
         if (curr_sd < 0)
@@ -63,9 +77,10 @@ int main(int argc, char *argv[])
         if(pid == 0) {
             do_service(curr_sd);
             close(curr_sd);
+            exit(EXIT_SUCCESS);
         } 
-        wait(&status);
-        if(WIFEXITED(status) == 1) if(WEXITSTATUS(status) == 0) PRINT("EXITED\n");
+        //wait(&status);
+        //if(WIFEXITED(status) == 1) if(WEXITSTATUS(status) == 0) PRINT("EXITED\n");
         
     }
     close(base_sd);
