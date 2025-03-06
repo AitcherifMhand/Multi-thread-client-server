@@ -8,6 +8,8 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 
+#include <sys/wait.h>
+
 #include "utils.h"
 #include "protocol.h"
 
@@ -31,6 +33,9 @@ int main(int argc, char *argv[])
     int myport;
     int err = 0;
     int opt;
+
+    pid_t pid;
+    int status;
   
     if (argc < 2)
         USR_ERR("usage: server [-v] <port>");
@@ -53,9 +58,15 @@ int main(int argc, char *argv[])
             SYS_ERR("Accept failed!");
 
         PRINT("Client connected\n");
-    
-        do_service(curr_sd);
-        close(curr_sd);  
+        
+        pid = fork();
+        if(pid == 0) {
+            do_service(curr_sd);
+            close(curr_sd);
+        } 
+        wait(&status);
+        if(WIFEXITED(status) == 1) if(WEXITSTATUS(status) == 0) PRINT("EXITED\n");
+        
     }
     close(base_sd);
 }
