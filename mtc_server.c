@@ -1,3 +1,4 @@
+//ps aux | grep defunct
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -28,7 +29,7 @@ static int verbose = 0;
 void handle(int sig){
     pid_t pid;
     while((pid=waitpid(-1,NULL,WNOHANG))>0){
-        printf("¨Process %d Terminated \n", pid);
+        printf("Process %d Terminated \n", pid);
     }
 }
 
@@ -61,8 +62,8 @@ int main(int argc, char *argv[])
     //Mise en place d'un signal handler
     sa.sa_handler = handle ;
     sa.sa_flags = 0;
-    sigemptyset (&sa.sa_mask) ;
-    sigaction (SIGCHLD , &sa , NULL) ; // Signal handler
+    sigemptyset(&sa.sa_mask) ;
+    sigaction(SIGCHLD, &sa, NULL) ; // Signal handler
 
     while (!err) {
         
@@ -71,17 +72,14 @@ int main(int argc, char *argv[])
         if (curr_sd < 0)
             SYS_ERR("Accept failed!");
 
-        PRINT("Client connected\n");
+        PRINT("Client connected\n");  
         
         pid = fork();
         if(pid == 0) {
             do_service(curr_sd);
             close(curr_sd);
-            exit(EXIT_SUCCESS);
-        } 
-        //wait(&status);
-        //if(WIFEXITED(status) == 1) if(WEXITSTATUS(status) == 0) PRINT("EXITED\n");
-        
+            //exit(EXIT_SUCCESS);
+        }
     }
     close(base_sd);
 }
