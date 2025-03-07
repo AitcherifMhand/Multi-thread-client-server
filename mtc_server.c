@@ -92,7 +92,8 @@ void do_service(int sd)
     char buffer[MSG_SIZE];
 
     struct message msg;
-
+    bzero(&msg, sizeof(msg)); // just to avoid writing uninitialized data in the socket
+ 
     // first read the pseudo
     int r = read(sd, buffer, PSEUDO_SIZE);
     if (r < 0) SYS_ERR("Error in reading from the socket");
