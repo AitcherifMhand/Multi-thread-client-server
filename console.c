@@ -64,7 +64,7 @@ static void console_calculate_sizes()
 
     in_height = INPUT_H + 2;
     in_width  = COLS;
-    out_height = LINES - in_height;
+    out_height = LINES - in_height - info_height;
     out_width = COLS;
 
     info_pos_x = 0;
@@ -110,7 +110,7 @@ int console_readline(char *buffer, int max_buf_sz)
     wrefresh(input_win);
     int ch = wgetch(input_win);
     while (ch != '\n' && n < (max_buf_sz - 1)) {
-        if (ch == KEY_BACKSPACE || ch == KEY_DC || ch == 127) {
+        if (ch == KEY_BACKSPACE || ch == KEY_DC || ch == 127 || ch == 8) {
             if (n > 0) {
                 n--;
                 buffer[n] = 0;

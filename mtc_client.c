@@ -41,7 +41,7 @@ FILE *batch_outfile = NULL;
 void *receiver(void *arg)
 {
     struct message msg;
-    
+
     while(1) {
         char buffer[OUTPUT_BUFFER_SIZE];
         
@@ -119,7 +119,7 @@ int main(int argc, char *argv[])
     PRINT("thread created\n");
 
     PRINT("Sending pseudo\n");
-    write(sd, pseudo, strlen(pseudo));
+    write(sd, pseudo, PSEUDO_SIZE);
     PRINT("Pseudo sent\n");
     // pseudo has been sent, now I am ready to interact
 
@@ -143,6 +143,7 @@ int main(int argc, char *argv[])
     
     while(1) {
         struct message msg;
+	bzero(&msg, sizeof(msg)); // just to avoid writing uninitialized data in the socket
         strcpy(msg.pseudo, pseudo); 
         if (batch) {
             size_t len;

@@ -1,6 +1,6 @@
 CC = gcc
 CFLAGS = -Wall -fsanitize=address
-LDFLAGS = -fsanitize=address -lncurses
+LDFLAGS = -fsanitize=address -lncurses -ltinfo
 
 EXES = mtc_client mtc_server
 
