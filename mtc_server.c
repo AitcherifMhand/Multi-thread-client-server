@@ -25,12 +25,41 @@ static int verbose = 0;
         if (verbose)                       \
             fprintf(stderr, __VA_ARGS__);  \
     } while (0)
-    
+// gestionnaire des signaux    
 void handle(int sig){
     pid_t pid;
     while((pid=waitpid(-1,NULL,WNOHANG))>0){
         printf("Process %d Terminated \n", pid);
     }
+}
+//Ajout d'une structure pour gérer les clients
+struct client {
+    char pseudo[PSEUDO_SIZE];
+    int socket;
+};
+// nombre max de clients qui peuvent se connecter et une structure pour les gérer
+#define MAX_CLIENTS 4
+struct client all_clients[MAX_CLIENTS];
+pthread_mutex_t clients_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+// gestionnaire des clients
+void *handle_client(void *arg) {
+    int client_socket = *(int *)arg;
+    char buffer[MSG_SIZE];
+    struct message msg;
+    // Lire le pseudo du client
+    read(client_socket, buffer, PSEUDO_SIZE);
+    buffer[PSEUDO_SIZE - 1] = '\0';
+    // Ajouter le client au tableau
+    pthread_mutex_lock(&clients_mutex);
+    for (int i = 0; i < MAX_CLIENTS; i++) {
+        if (all_clients[i].socket == 0) {
+            all_clients[i].socket = client_socket;
+            strcpy(all_clients[i].pseudo, buffer);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&clients_mutex);
 }
 
 int main(int argc, char *argv[])
