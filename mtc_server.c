@@ -42,39 +42,54 @@ struct client {
 struct client all_clients[MAX_CLIENTS];
 pthread_mutex_t clients_mutex = PTHREAD_MUTEX_INITIALIZER;
 
+void broadcast_message(const char *pseudo, const char *message) {
+// TO DO
+}
 // gestionnaire des clients
 void *handle_client(void *arg) {
     int client_socket = *(int *)arg;
-    char buffer[MSG_SIZE];
-    struct message msg;
+    free(arg);
+    char buffer[PSEUDO_SIZE];
+    
     // Lire le pseudo du client
-    read(client_socket, buffer, PSEUDO_SIZE);
+    if (recv(client_socket, buffer, PSEUDO_SIZE, 0) <= 0) {
+        close(client_socket);
+        return NULL;
+    }
     buffer[PSEUDO_SIZE - 1] = '\0';
-    // Ajouter le client au tableau
+
     pthread_mutex_lock(&clients_mutex);
+    int index = -1;
     for (int i = 0; i < MAX_CLIENTS; i++) {
         if (all_clients[i].socket == 0) {
             all_clients[i].socket = client_socket;
             strcpy(all_clients[i].pseudo, buffer);
+            index = i;
             break;
         }
     }
     pthread_mutex_unlock(&clients_mutex);
-    while (recv(client_socket, msg, MSG_SIZE, 0) > 0) {
-        msg[strcspn(msg, "\n")] = 0;
-        broadcast_message(pseudo, msg);
+
+    if (index == -1) {
+        printf("Max clients atteint, connexion refusée\n");
+        close(client_socket);
+        return NULL;
     }
 
-    close(client_socket);
-    pthread_mutex_lock(&clients_mutex);
-    for (int i = 0; i < MAX_CLIENTS; i++) {
-        if (all_clients[i].socket == client_socket) {
-            all_clients[i].socket = 0;
-            memset(all_clients[i].pseudo, 0, PSEUDO_SIZE);
-            break;
-        }
+    struct message msg;
+    while (recv(client_socket, &msg, sizeof(msg), 0) > 0) {
+        msg.msg[strcspn(msg.msg, "\n")] = 0;
+        broadcast_message(buffer, msg.msg);
     }
+
+    // Supprimer le client après sa déconnexion
+    pthread_mutex_lock(&clients_mutex);
+    all_clients[index].socket = 0;
+    memset(all_clients[index].pseudo, 0, PSEUDO_SIZE);
     pthread_mutex_unlock(&clients_mutex);
+    
+    close(client_socket);
+    return NULL;
 }
 
 int main(int argc, char *argv[])
@@ -110,20 +125,18 @@ int main(int argc, char *argv[])
     sigaction(SIGCHLD, &sa, NULL) ; // Signal handler
 
     while (!err) {
-        
         addrlen = sizeof(c_add);
-        curr_sd = accept(base_sd, CAST_ADDR(&c_add), &addrlen);
+        curr_sd = accept(base_sd, (struct sockaddr *)&c_add, &addrlen);
         if (curr_sd < 0)
             SYS_ERR("Accept failed!");
 
         PRINT("Client connected\n");  
         
-        pid = fork();
-        if(pid == 0) {
-            do_service(curr_sd);
-            close(curr_sd);
-            //exit(EXIT_SUCCESS);
-        }
+        pthread_t tid;
+        int *client_socket = malloc(sizeof(int));
+        *client_socket = curr_sd;
+        pthread_create(&tid, NULL, handle_client, client_socket);
+        pthread_detach(tid);
     }
     close(base_sd);
 }
