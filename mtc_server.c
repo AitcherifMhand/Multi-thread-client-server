@@ -60,6 +60,21 @@ void *handle_client(void *arg) {
         }
     }
     pthread_mutex_unlock(&clients_mutex);
+    while (recv(client_socket, msg, MSG_SIZE, 0) > 0) {
+        msg[strcspn(msg, "\n")] = 0;
+        broadcast_message(pseudo, msg);
+    }
+
+    close(client_socket);
+    pthread_mutex_lock(&clients_mutex);
+    for (int i = 0; i < MAX_CLIENTS; i++) {
+        if (all_clients[i].socket == client_socket) {
+            all_clients[i].socket = 0;
+            memset(all_clients[i].pseudo, 0, PSEUDO_SIZE);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&clients_mutex);
 }
 
 int main(int argc, char *argv[])
