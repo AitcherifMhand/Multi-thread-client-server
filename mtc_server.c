@@ -1,4 +1,3 @@
-//ps aux | grep defunct
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -8,10 +7,8 @@
 #include <sys/types.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
-
-#include <sys/wait.h>
-#include <signal.h>
 #include <pthread.h>
+
 #include "utils.h"
 #include "protocol.h"
 
@@ -21,7 +18,7 @@
 struct client {
     char pseudo[PSEUDO_SIZE];
     int socket;
-    int active; // 1 si le client est actif, 0 sinon
+    int active;  // 1 si le client est actif, 0 sinon
 };
 
 // Tableau global de clients
@@ -145,8 +142,6 @@ int main(int argc, char *argv[])
     return 0;
 }
 
-
-
 int init_sd(int myport)
 {
     struct sockaddr_in my_addr;
@@ -207,39 +202,52 @@ void do_service(int sd)
 {
     int i, l=1;
     char buffer[MSG_SIZE];
+    int slot;
 
     struct message msg;
     bzero(&msg, sizeof(msg)); // just to avoid writing uninitialized data in the socket
  
     // first read the pseudo
     int r = read(sd, buffer, PSEUDO_SIZE);
-    if (r < 0) SYS_ERR("Error in reading from the socket");
+    if (r < 0) {
+        PRINT("Error reading pseudo\n");
+        return;
+    }
 
     buffer[r] = 0;
-    char mypseudo[PSEUDO_SIZE];
-    strcpy(mypseudo, buffer);
-    PRINT("Received pseudo %s\n", mypseudo);
     
-    //mutex to access data
-
+    // Get a slot for this client
+    pthread_mutex_lock(&clients_mutex);
+    slot = find_free_slot();
+    if (slot == -1) {
+        // No slot available
+        pthread_mutex_unlock(&clients_mutex);
+        return;
+    }
+    
+    strcpy(all_clients[slot].pseudo, buffer);
+    all_clients[slot].socket = sd;
+    all_clients[slot].active = 1;
+    client_count++;
+    pthread_mutex_unlock(&clients_mutex);
+            
     do {
         l = read(sd, &msg, sizeof(msg));
-        if (l == 0) break;
+        if (l <= 0) break;
         strcpy(buffer, msg.msg);
         PRINT("Server: received %s\n", buffer);
-
-        i = 0;
-        while (buffer[i] != '\0') {
-            buffer[i] = toupper(buffer[i]);
-            i++;
-        }
-        PRINT("Server: sending %s\n", buffer);
-
-        strcpy(msg.pseudo, mypseudo);
+        strcpy(msg.pseudo, all_clients[slot].pseudo);
         strcpy(msg.msg, buffer);
-        
-        write(sd, &msg, sizeof(msg)); //broadcast
+        // Broadcast the message to all clients
+        broadcast_message(&msg, sd);
     } while (1);
-
-    //mutex to disconnect
+    
+    // Client disconnected, clean up
+    pthread_mutex_lock(&clients_mutex);
+    PRINT("Client %s disconnected\n", all_clients[slot].pseudo);
+    all_clients[slot].active = 0;
+    all_clients[slot].socket = -1;
+    client_count--;
+    pthread_cond_signal(&slot_available);
+    pthread_mutex_unlock(&clients_mutex);
 }
