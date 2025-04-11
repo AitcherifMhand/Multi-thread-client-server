@@ -12,31 +12,14 @@
 #include "utils.h"
 #include "protocol.h"
 
-
 #define MAX_CLIENTS 4
-#define MAX_GROUP_SIZE 4
-#define MAX_MESSAGES 10
-
-// Structure pour les messages dans le mode groupe
-struct message_buffer {
-    struct message messages[MAX_MESSAGES];
-    int count;
-};
 
 // Structure pour un client
 struct client {
     char pseudo[PSEUDO_SIZE];
     int socket;
     int active;  // 1 si le client est actif, 0 sinon
-    int private_mode; // 1 si en mode privé, 0 sinon
-    char private_target[PSEUDO_SIZE]; // Pseudo du destinataire en mode privé
-    int group_mode; // Nombre de messages à grouper 
-    struct message_buffer msg_buffer; // Buffer pour le mode groupe
 };
-
-// Statistiques du serveur
-time_t start_time;
-unsigned long message_count = 0;
 
 // Tableau global de clients
 struct client all_clients[MAX_CLIENTS];
@@ -57,9 +40,10 @@ int queue_rear = 0;
 int queue_size = 0;
 
 int init_sd(int myport);
+void do_service(int sd);
 void broadcast_message(struct message *msg, int sender_socket);
 int find_free_slot();
-void do_service(int sd);
+
 static int verbose = 0;
 
 #define PRINT(...)                         \
@@ -114,17 +98,13 @@ int main(int argc, char *argv[])
     if (optind >= argc) USR_ERR("Missing port. Usage: server [-v] <port>");
         
     myport = atoi(argv[optind]);
-    // Enregistrer l'heure de démarrage
-    start_time = time(NULL);  
+  
     base_sd = init_sd(myport);
 
     // Initialiser les structures client
     for (int i = 0; i < MAX_CLIENTS; i++) {
         all_clients[i].active = 0;
         all_clients[i].socket = -1;
-        all_clients[i].private_mode = 0;
-        all_clients[i].group_mode = 0;  // Mode normal par défaut
-        all_clients[i].msg_buffer.count = 0;
     }
     
     // Créer les threads de travail avant la boucle principale
@@ -248,9 +228,6 @@ void do_service(int sd)
     strcpy(all_clients[slot].pseudo, buffer);
     all_clients[slot].socket = sd;
     all_clients[slot].active = 1;
-    all_clients[slot].private_mode = 0;
-    all_clients[slot].group_mode = 1;
-    all_clients[slot].msg_buffer.count = 0;
     client_count++;
     pthread_mutex_unlock(&clients_mutex);
             
@@ -259,49 +236,10 @@ void do_service(int sd)
         if (l <= 0) break;
         strcpy(buffer, msg.msg);
         PRINT("Server: received %s\n", buffer);
-        if (buffer[0] == '[') {
-            struct message sys_msg;
-            char response[MSG_SIZE];
-            strcpy(sys_msg.pseudo, "<SYS>");
-            
-            pthread_mutex_lock(&clients_mutex);
-            
-            // Commande [stats]
-            if (strcmp(buffer, "[stats]") == 0) {
-                time_t now = time(NULL);
-                struct tm *start_tm = localtime(&start_time);
-                
-                // Format: yyyy-mm-dd hh:mm n
-                sprintf(response, "%04d-%02d-%02d %02d:%02d %d",
-                        start_tm->tm_year + 1900, start_tm->tm_mon + 1, start_tm->tm_mday,
-                        start_tm->tm_hour, start_tm->tm_min, client_count);
-                
-                strcpy(sys_msg.msg, response);
-                
-                // Envoyer le message au client
-                if (all_clients[slot].group_mode > 1) {
-                    struct message_buffer *msg_buffer = &all_clients[slot].msg_buffer;
-                    
-                    if (msg_buffer->count < MAX_MESSAGES) {
-                        memcpy(&msg_buffer->messages[msg_buffer->count], &sys_msg, sizeof(struct message));
-                        msg_buffer->count++;
-                        
-                        if (msg_buffer->count >= all_clients[slot].group_mode) {
-                            for (int i = 0; i < msg_buffer->count; i++) {
-                                write(all_clients[slot].socket, &msg_buffer->messages[i], sizeof(struct message));
-                            }
-                            msg_buffer->count = 0;
-                        }
-                    }
-                } else {
-                    write(all_clients[slot].socket, &sys_msg, sizeof(struct message));
-                }
-            }
-        else {
-            strcpy(msg.pseudo, all_clients[slot].pseudo);
-            strcpy(msg.msg, buffer);
-            broadcast_message(&msg, sd);
-        }
+        strcpy(msg.pseudo, all_clients[slot].pseudo);
+        strcpy(msg.msg, buffer);
+        // Broadcast the message to all clients
+        broadcast_message(&msg, sd);
     } while (1);
     
     // Client disconnected, clean up
