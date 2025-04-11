@@ -54,12 +54,30 @@ static int verbose = 0;
         if (verbose)                       \
             fprintf(stderr, __VA_ARGS__);  \
     } while (0)
-// gestionnaire des signaux    
-void handle(int sig){
-    pid_t pid;
-    while((pid=waitpid(-1,NULL,WNOHANG))>0){
-        printf("Process %d Terminated \n", pid);
+
+void* client_thread(void* arg) {
+    int slot;
+    int client_sd;
+    
+    while (1) {
+        // Attendre qu'un socket soit disponible
+        pthread_mutex_lock(&queue_mutex);
+        while (queue_size == 0) {
+            pthread_cond_wait(&socket_ready, &queue_mutex);
+        }
+        
+        // Récupérer le socket du client à traiter
+        client_sd = socket_queue[queue_front];
+        queue_front = (queue_front + 1) % MAX_CLIENTS;
+        queue_size--;
+        pthread_mutex_unlock(&queue_mutex);
+        
+        // Traiter le client
+        do_service(client_sd);
+        close(client_sd);
     }
+    
+    return NULL;
 }
 
 // nombre max de clients qui peuvent se connecter et une structure pour les gérer
@@ -228,13 +246,36 @@ int init_sd(int myport)
     return sd;
 }
 
+// Trouver un slot libre dans le tableau des clients
 int find_free_slot() {
-    return -1;
+    // Cette fonction doit être appelée avec le mutex verrouillé
+    if (client_count >= MAX_CLIENTS) {
+        return -1;  // Pas de slot disponible
+    }
+    
+    for (int i = 0; i < MAX_CLIENTS; i++) {
+        if (!all_clients[i].active) {
+            return i;
+        }
+    }
+    
+    return -1;  // Ne devrait jamais arriver si client_count < MAX_CLIENTS
 }
 
+// Diffuser un message à tous les clients
 void broadcast_message(struct message *msg, int sender_socket) {
-    return -1;
-} 
+    int i;
+    
+    pthread_mutex_lock(&clients_mutex);
+    
+    for (i = 0; i < MAX_CLIENTS; i++) {
+        if (all_clients[i].active && all_clients[i].socket != -1) {
+            write(all_clients[i].socket, msg, sizeof(struct message));
+        }
+    }
+    
+    pthread_mutex_unlock(&clients_mutex);
+}
 
 void do_service(int sd)
 {
