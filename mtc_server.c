@@ -15,6 +15,19 @@
 #include "utils.h"
 #include "protocol.h"
 
+#define MAX_CLIENTS 4
+
+// Structure pour un client
+struct client {
+    char pseudo[PSEUDO_SIZE];
+    int socket;
+    // autres ...
+};
+
+// Tableau global de clients
+struct client all_clients[MAX_CLIENTS];
+int client_count = 0;
+
 int init_sd(int myport);
 void do_service(int sd);
 
@@ -128,6 +141,7 @@ int main(int argc, char *argv[])
   
     base_sd = init_sd(myport);
 
+    //Changer le signal handler avec la struct
     //Mise en place d'un signal handler
     sa.sa_handler = handle ;
     sa.sa_flags = 0;
@@ -206,13 +220,22 @@ int init_sd(int myport)
     return sd;
 }
 
+void find_free_slot() {
+    return -1;
+}
+
+void broadcast_message() {
+    return -1;
+} 
+
 void do_service(int sd)
 {
     int i, l=1;
     char buffer[MSG_SIZE];
 
     struct message msg;
-
+    bzero(&msg, sizeof(msg)); // just to avoid writing uninitialized data in the socket
+ 
     // first read the pseudo
     int r = read(sd, buffer, PSEUDO_SIZE);
     if (r < 0) SYS_ERR("Error in reading from the socket");
@@ -221,7 +244,9 @@ void do_service(int sd)
     char mypseudo[PSEUDO_SIZE];
     strcpy(mypseudo, buffer);
     PRINT("Received pseudo %s\n", mypseudo);
-        
+    
+    //mutex to access data
+
     do {
         l = read(sd, &msg, sizeof(msg));
         if (l == 0) break;
@@ -238,6 +263,8 @@ void do_service(int sd)
         strcpy(msg.pseudo, mypseudo);
         strcpy(msg.msg, buffer);
         
-        write(sd, &msg, sizeof(msg));
+        write(sd, &msg, sizeof(msg)); //broadcast
     } while (1);
+
+    //mutex to disconnect
 }
