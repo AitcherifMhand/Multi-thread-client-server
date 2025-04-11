@@ -297,6 +297,42 @@ void do_service(int sd)
                     write(all_clients[slot].socket, &sys_msg, sizeof(struct message));
                 }
             }
+            // Commande [users]
+            else if (strcmp(buffer, "[users]") == 0) {
+                int first = 1;
+                response[0] = '\0';
+                
+                for (int i = 0; i < MAX_CLIENTS; i++) {
+                    if (all_clients[i].active) {
+                        if (!first) {
+                            strcat(response, ",");
+                        }
+                        strcat(response, all_clients[i].pseudo);
+                        first = 0;
+                    }
+                }
+                
+                strcpy(sys_msg.msg, response);
+                
+                // Envoyer le message au client
+                if (all_clients[slot].group_mode > 1) {
+                    struct message_buffer *msg_buffer = &all_clients[slot].msg_buffer;
+                    
+                    if (msg_buffer->count < MAX_MESSAGES) {
+                        memcpy(&msg_buffer->messages[msg_buffer->count], &sys_msg, sizeof(struct message));
+                        msg_buffer->count++;
+                        
+                        if (msg_buffer->count >= all_clients[slot].group_mode) {
+                            for (int i = 0; i < msg_buffer->count; i++) {
+                                write(all_clients[slot].socket, &msg_buffer->messages[i], sizeof(struct message));
+                            }
+                            msg_buffer->count = 0;
+                        }
+                    }
+                } else {
+                    write(all_clients[slot].socket, &sys_msg, sizeof(struct message));
+                }
+            }
         else {
             strcpy(msg.pseudo, all_clients[slot].pseudo);
             strcpy(msg.msg, buffer);
@@ -312,4 +348,5 @@ void do_service(int sd)
     client_count--;
     pthread_cond_signal(&slot_available);
     pthread_mutex_unlock(&clients_mutex);
+}
 }
