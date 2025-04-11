@@ -205,13 +205,76 @@ int find_free_slot() {
 
 // Diffuser un message à tous les clients
 void broadcast_message(struct message *msg, int sender_socket) {
-    int i;
+    int sender_index = -1;
     
     pthread_mutex_lock(&clients_mutex);
     
-    for (i = 0; i < MAX_CLIENTS; i++) {
-        if (all_clients[i].active && all_clients[i].socket != -1) {
-            write(all_clients[i].socket, msg, sizeof(struct message));
+    // Trouver l'index du client émetteur
+    for (int i = 0; i < MAX_CLIENTS; i++) {
+        if (all_clients[i].active && all_clients[i].socket == sender_socket) {
+            sender_index = i;
+            break;
+        }
+    }
+    
+    if (sender_index == -1) {
+        pthread_mutex_unlock(&clients_mutex);
+        return;
+    }
+    
+    // Incrémenter le compteur de messages
+    message_count++;
+    
+    if (all_clients[sender_index].private_mode) {
+        // Mode privé - envoyer seulement au destinataire spécifié
+        int target_index = -1;
+        
+        // Recherche du client cible par pseudo
+        for (int i = 0; i < MAX_CLIENTS; i++) {
+            if (all_clients[i].active && strcmp(all_clients[i].pseudo, all_clients[sender_index].private_target) == 0) {
+                target_index = i;
+                break;
+            }
+        }
+        
+        if (target_index != -1) {
+            // Envoyer au destinataire
+            if (all_clients[target_index].group_mode > 1) {
+                struct message_buffer *buffer = &all_clients[target_index].msg_buffer;
+                
+                if (buffer->count < MAX_MESSAGES) {
+                    memcpy(&buffer->messages[buffer->count], msg, sizeof(struct message));
+                    buffer->count++;
+                    
+                    if (buffer->count >= all_clients[target_index].group_mode) {
+                        for (int i = 0; i < buffer->count; i++) {
+                            write(all_clients[target_index].socket, &buffer->messages[i], sizeof(struct message));
+                        }
+                        buffer->count = 0;
+                    }
+                }
+            } else {
+                write(all_clients[target_index].socket, msg, sizeof(struct message));
+            }
+        }
+        
+        // Et toujours renvoyer au sender
+        if (all_clients[sender_index].group_mode > 1) {
+            struct message_buffer *buffer = &all_clients[sender_index].msg_buffer;
+            
+            if (buffer->count < MAX_MESSAGES) {
+                memcpy(&buffer->messages[buffer->count], msg, sizeof(struct message));
+                buffer->count++;
+                
+                if (buffer->count >= all_clients[sender_index].group_mode) {
+                    for (int i = 0; i < buffer->count; i++) {
+                        write(all_clients[sender_index].socket, &buffer->messages[i], sizeof(struct message));
+                    }
+                    buffer->count = 0;
+                }
+            }
+        } else {
+            write(all_clients[sender_index].socket, msg, sizeof(struct message));
         }
     }
     
@@ -331,6 +394,69 @@ void do_service(int sd)
                     }
                 } else {
                     write(all_clients[slot].socket, &sys_msg, sizeof(struct message));
+                }
+            }
+            // Commande [private] user
+            else if (strncmp(buffer, "[private] ", 10) == 0) {
+                char *target = buffer + 10;
+                int target_found = 0;
+                
+                // Recherche du client cible
+                for (int i = 0; i < MAX_CLIENTS; i++) {
+                    if (all_clients[i].active && strcmp(all_clients[i].pseudo, target) == 0) {
+                        target_found = 1;
+                        break;
+                    }
+                }
+                
+                if (!target_found) {
+                    sprintf(response, "Error: user %s not found.", target);
+                    strcpy(sys_msg.msg, response);
+                    
+                    // Envoyer le message au client
+                    if (all_clients[slot].group_mode > 1) {
+                        struct message_buffer *msg_buffer = &all_clients[slot].msg_buffer;
+                        
+                        if (msg_buffer->count < MAX_MESSAGES) {
+                            memcpy(&msg_buffer->messages[msg_buffer->count], &sys_msg, sizeof(struct message));
+                            msg_buffer->count++;
+                            
+                            if (msg_buffer->count >= all_clients[slot].group_mode) {
+                                for (int i = 0; i < msg_buffer->count; i++) {
+                                    write(all_clients[slot].socket, &msg_buffer->messages[i], sizeof(struct message));
+                                }
+                                msg_buffer->count = 0;
+                            }
+                        }
+                    } else {
+                        write(all_clients[slot].socket, &sys_msg, sizeof(struct message));
+                    }
+                } else {
+                    // Activer le mode privé pour ce client
+                    all_clients[slot].private_mode = 1;
+                    strcpy(all_clients[slot].private_target, target);
+                    
+                    sprintf(response, "Now in private mode with %s", target);
+                    strcpy(sys_msg.msg, response);
+                    
+                    // Envoyer le message au client
+                    if (all_clients[slot].group_mode > 1) {
+                        struct message_buffer *msg_buffer = &all_clients[slot].msg_buffer;
+                        
+                        if (msg_buffer->count < MAX_MESSAGES) {
+                            memcpy(&msg_buffer->messages[msg_buffer->count], &sys_msg, sizeof(struct message));
+                            msg_buffer->count++;
+                            
+                            if (msg_buffer->count >= all_clients[slot].group_mode) {
+                                for (int i = 0; i < msg_buffer->count; i++) {
+                                    write(all_clients[slot].socket, &msg_buffer->messages[i], sizeof(struct message));
+                                }
+                                msg_buffer->count = 0;
+                            }
+                        }
+                    } else {
+                        write(all_clients[slot].socket, &sys_msg, sizeof(struct message));
+                    }
                 }
             }
         else {
