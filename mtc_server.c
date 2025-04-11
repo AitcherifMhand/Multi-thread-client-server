@@ -15,6 +15,19 @@
 #include "utils.h"
 #include "protocol.h"
 
+#define MAX_CLIENTS 4
+
+// Structure pour un client
+struct client {
+    char pseudo[PSEUDO_SIZE];
+    int socket;
+    // autres ...
+};
+
+// Tableau global de clients
+struct client all_clients[MAX_CLIENTS];
+int client_count = 0;
+
 int init_sd(int myport);
 void do_service(int sd);
 
@@ -25,7 +38,12 @@ static int verbose = 0;
         if (verbose)                       \
             fprintf(stderr, __VA_ARGS__);  \
     } while (0)
-    
+
+//Gestion de sockets pour le client
+void* client_thread() {
+    return -1;
+} 
+
 void handle(int sig){
     pid_t pid;
     while((pid=waitpid(-1,NULL,WNOHANG))>0){
@@ -59,6 +77,7 @@ int main(int argc, char *argv[])
   
     base_sd = init_sd(myport);
 
+    //Changer le signal handler avec la struct
     //Mise en place d'un signal handler
     sa.sa_handler = handle ;
     sa.sa_flags = 0;
@@ -74,6 +93,7 @@ int main(int argc, char *argv[])
 
         PRINT("Client connected\n");  
         
+        // Transfermer cette zone en mutex
         pid = fork();
         if(pid == 0) {
             do_service(curr_sd);
@@ -110,6 +130,14 @@ int init_sd(int myport)
     return sd;
 }
 
+void find_free_slot() {
+    return -1;
+}
+
+void broadcast_message() {
+    return -1;
+} 
+
 void do_service(int sd)
 {
     int i, l=1;
@@ -126,7 +154,9 @@ void do_service(int sd)
     char mypseudo[PSEUDO_SIZE];
     strcpy(mypseudo, buffer);
     PRINT("Received pseudo %s\n", mypseudo);
-        
+    
+    //mutex to access data
+
     do {
         l = read(sd, &msg, sizeof(msg));
         if (l == 0) break;
@@ -143,6 +173,8 @@ void do_service(int sd)
         strcpy(msg.pseudo, mypseudo);
         strcpy(msg.msg, buffer);
         
-        write(sd, &msg, sizeof(msg));
+        write(sd, &msg, sizeof(msg)); //broadcast
     } while (1);
+
+    //mutex to disconnect
 }
