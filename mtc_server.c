@@ -21,7 +21,7 @@
 struct client {
     char pseudo[PSEUDO_SIZE];
     int socket;
-    // autres ...
+    int active; // 1 si le client est actif, 0 sinon
 };
 
 // Tableau global de clients
@@ -80,67 +80,6 @@ void* client_thread(void* arg) {
     return NULL;
 }
 
-// nombre max de clients qui peuvent se connecter et une structure pour les gérer
-#define MAX_CLIENTS 4
-struct client all_clients[MAX_CLIENTS];
-pthread_cond_t client_cond = PTHREAD_COND_INITIALIZER;
-int client_sockets[MAX_CLIENTS];
-int client_ready = 0;
-int current_client_index = 0;
-
-void *handle_client_thread(void *arg) {
-    int thread_id = *(int*)arg;
-    int client_socket;
-    
-    while(1) {
-        // Attendre un nouveau client à traiter
-        pthread_mutex_lock(&clients_mutex);
-        while (!client_ready || client_sockets[thread_id] == -1) {
-            pthread_cond_wait(&client_cond, &clients_mutex);
-        }
-        client_socket = client_sockets[thread_id];
-        client_sockets[thread_id] = -1;  // Marquer comme traité
-        client_ready = 0;  // Réinitialiser le signal
-        pthread_mutex_unlock(&clients_mutex);
-        // Traiter le client
-        char buffer[PSEUDO_SIZE]; 
-        // Lire le pseudo du client
-        if (recv(client_socket, buffer, PSEUDO_SIZE, 0) <= 0) {
-            close(client_socket);
-            continue;
-        }
-        buffer[PSEUDO_SIZE - 1] = '\0';
-        pthread_mutex_lock(&clients_mutex);
-        int index = -1;
-        for (int i = 0; i < MAX_CLIENTS; i++) {
-            if (all_clients[i].socket == 0) {
-                all_clients[i].socket = client_socket;
-                strcpy(all_clients[i].pseudo, buffer);
-                index = i;
-                break;
-            }
-        }
-        pthread_mutex_unlock(&clients_mutex);
-        if (index == -1) {
-            printf("Max clients atteint, connexion refusée\n");
-            close(client_socket);
-            continue;
-        }
-        struct message msg;
-        while (recv(client_socket, &msg, sizeof(msg), 0) > 0) {
-            msg.msg[strcspn(msg.msg, "\n")] = 0;
-            broadcast_message(buffer, msg.msg);
-        }
-        // Client déconnecté
-        pthread_mutex_lock(&clients_mutex);
-        all_clients[index].socket = 0;
-        memset(all_clients[index].pseudo, 0, PSEUDO_SIZE);
-        pthread_mutex_unlock(&clients_mutex);
-        close(client_socket);
-    }
-    
-    return NULL;
-}
 int main(int argc, char *argv[])
 {
     struct sockaddr_in c_add;
@@ -149,9 +88,7 @@ int main(int argc, char *argv[])
     int myport;
     int err = 0;
     int opt;
-
-    //pid_t pid; //pid
-    //struct sigaction sa; //sigaction
+    pthread_t worker_threads[MAX_CLIENTS];
   
     if (argc < 2)
         USR_ERR("usage: server [-v] <port>");
@@ -167,58 +104,47 @@ int main(int argc, char *argv[])
   
     base_sd = init_sd(myport);
 
-    //Changer le signal handler avec la struct
-    //Mise en place d'un signal handler
-    sa.sa_handler = handle ;
-    sa.sa_flags = 0;
-    sigemptyset(&sa.sa_mask) ;
-    sigaction(SIGCHLD, &sa, NULL) ; // Signal handler
+    // Initialiser les structures client
+    for (int i = 0; i < MAX_CLIENTS; i++) {
+        all_clients[i].active = 0;
+        all_clients[i].socket = -1;
+    }
+    
+    // Créer les threads de travail avant la boucle principale
+    for (int i = 0; i < MAX_CLIENTS; i++) {
+        pthread_create(&worker_threads[i], NULL, client_thread, NULL);
+    }
 
     while (!err) {
         addrlen = sizeof(c_add);
-        curr_sd = accept(base_sd, (struct sockaddr *)&c_add, &addrlen);
+        curr_sd = accept(base_sd, CAST_ADDR(&c_add), &addrlen);
         if (curr_sd < 0)
             SYS_ERR("Accept failed!");
-        
+
         PRINT("Client connected\n");
         
-        // Vérifier s'il y a un slot disponible pour ce client
-        pthread_mutex_lock(&clients_mutex);
-        int slot_available = 0;
-        int slot_id = -1;
+        // Ajouter le socket à la file d'attente
+        pthread_mutex_lock(&queue_mutex);
         
-        // Vérifier s'il y a de la place dans all_clients
-        for (int i = 0; i < MAX_CLIENTS; i++) {
-            if (all_clients[i].socket == 0) {
-                slot_available = 1;
-                break;
-            }
-        }
-        if (slot_available) {
-            for (int i = 0; i < MAX_CLIENTS; i++) {
-                if (client_sockets[i] == -1) {
-                    client_sockets[i] = curr_sd;
-                    slot_id = i;
-                    client_ready = 1;
-                    break;
-                }
-            }
-        }
-        
-        if (slot_id != -1) {
-            // Signaler qu'un client est prêt à être traité
-            pthread_cond_signal(&client_cond);
-            pthread_mutex_unlock(&clients_mutex);
+        // Vérifier si la file n'est pas pleine
+        if (queue_size < MAX_CLIENTS) {
+            socket_queue[queue_rear] = curr_sd;
+            queue_rear = (queue_rear + 1) % MAX_CLIENTS;
+            queue_size++;
+            pthread_cond_signal(&socket_ready);
         } else {
-            // Pas de slot disponible
-            pthread_mutex_unlock(&clients_mutex);
-            printf("Max clients atteint, connexion refusée\n");
+            // Si la file est pleine, fermer la connexion
             close(curr_sd);
+            PRINT("Connection rejected: maximum clients reached\n");
         }
+        
+        pthread_mutex_unlock(&queue_mutex);
     }
     
     close(base_sd);
+    return 0;
 }
+
 
 
 int init_sd(int myport)
