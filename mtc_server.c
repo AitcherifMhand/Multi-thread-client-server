@@ -28,8 +28,24 @@ struct client {
 struct client all_clients[MAX_CLIENTS];
 int client_count = 0;
 
+// Mutex pour protéger l'accès au tableau de clients
+pthread_mutex_t clients_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+// Condition variable pour signaler quand un slot est disponible
+pthread_cond_t slot_available = PTHREAD_COND_INITIALIZER;
+
+// Mutex et condition pour la file des sockets en attente
+pthread_mutex_t queue_mutex = PTHREAD_MUTEX_INITIALIZER;
+pthread_cond_t socket_ready = PTHREAD_COND_INITIALIZER;
+int socket_queue[MAX_CLIENTS];
+int queue_front = 0;
+int queue_rear = 0;
+int queue_size = 0;
+
 int init_sd(int myport);
 void do_service(int sd);
+void broadcast_message(struct message *msg, int sender_socket);
+int find_free_slot();
 
 static int verbose = 0;
 
@@ -45,11 +61,6 @@ void handle(int sig){
         printf("Process %d Terminated \n", pid);
     }
 }
-//Ajout d'une structure pour gérer les clients
-struct client {
-    char pseudo[PSEUDO_SIZE];
-    int socket;
-};
 
 // nombre max de clients qui peuvent se connecter et une structure pour les gérer
 #define MAX_CLIENTS 4
@@ -59,9 +70,6 @@ int client_sockets[MAX_CLIENTS];
 int client_ready = 0;
 int current_client_index = 0;
 
-void broadcast_message(const char *pseudo, const char *message) {
-// TO DO
-}
 void *handle_client_thread(void *arg) {
     int thread_id = *(int*)arg;
     int client_socket;
@@ -220,11 +228,11 @@ int init_sd(int myport)
     return sd;
 }
 
-void find_free_slot() {
+int find_free_slot() {
     return -1;
 }
 
-void broadcast_message() {
+void broadcast_message(struct message *msg, int sender_socket) {
     return -1;
 } 
 
